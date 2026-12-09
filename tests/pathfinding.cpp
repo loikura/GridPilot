@@ -66,8 +66,61 @@ void compare_random() {
     }
 }
 
+void compare_dynamic() {
+    std::mt19937 rng(8731);
+    for (bool eight : {false,true}) for (int trial=0;trial<60;++trial) {
+        Rows rows(7,std::string(8,'.'));
+        Grid map(rows);
+        Navigator npc(map,{0,0},eight?Movement::eight:Movement::four);
+        Cell goal{7,6};
+        auto random_cell=[&]() -> Cell { return {int(rng()%8),int(rng()%7)}; };
+        for (int tick=0;tick<80;++tick) {
+            if (tick%15==14) goal=random_cell();
+            for (unsigned n=rng()%5;n;--n) {
+                Cell c=random_cell();
+                char tile="..##29"[rng()%6];
+                map.set(c,tile);
+                rows[c.y][c.x]=tile;
+            }
+            Cell from=npc.position();
+            int optimal=reference(rows,from,goal,eight);
+            auto step=npc.advance(goal);
+            if (optimal<0) {
+                require(step.state==State::unreachable && step.position==from,"unreachable tick");
+                continue;
+            }
+            Cell to=step.position;
+            require((step.state==State::arrived)==(to==goal) && step.state!=State::unreachable,"state mismatch");
+            if (from==goal) { require(to==from,"left goal"); continue; }
+            int dx=std::abs(to.x-from.x),dy=std::abs(to.y-from.y);
+            require(dx<=1 && dy<=1 && dx+dy>0 && map.walkable(to),"invalid dynamic move");
+            if (dx && dy) require(eight && rows[from.y][to.x]!='#' && rows[to.y][from.x]!='#',"dynamic corner");
+            int remaining=reference(rows,to,goal,eight);
+            require(remaining>=0 && (dx && dy?14:10)*map.weight(to)+remaining==optimal,"suboptimal dynamic step");
+        }
+    }
+    Grid map({".....","....."});
+    Navigator npc(map,{0,0},Movement::four);
+    npc.advance({4,0});
+    for (int i=0;i<300;++i) map.set({2,0},i%2?'9':'.');
+    require(npc.advance({4,0}).position==Cell{1,1},"lost history fallback");
+}
+
 int main() {
     compare_random();
+    compare_dynamic();
+    Grid open_map({".....",".....","....."});
+    SearchStats direct_stats;
+    auto direct=find_path(open_map,{0,0},{4,2},Movement::eight,direct_stats);
+    require(direct && direct->cost==48 && direct_stats.expanded==0,"direct lower-bound route");
+    Grid shortcut({".....",".###.","....."});
+    Navigator seeker(shortcut,{0,1},Movement::four);
+    auto first=seeker.advance({4,1});
+    // Open and cheapen a route while the previous corridor remains walkable.
+    for (int x=1;x<=3;++x) shortcut.set({x,1},'.');
+    shortcut.set({1,first.position.y},'9');
+    auto second=seeker.advance({4,1});
+    require(second.position==Cell{0,1},"ignored cheaper alternative");
     Grid line({"....."});
     Navigator npc(line,{0,0});
     require(npc.advance({4,0}).position==Cell{1,0},"first tick");
@@ -92,5 +145,5 @@ int main() {
     field.set({2,0},'9');
     auto detour=walker.advance({4,0});
     require(detour.replanned && detour.position==Cell{1,1},"terrain change");
-    std::cout<<"2000 A* vs Dijkstra comparisons and navigator checks passed\n";
+    std::cout<<"2000 static comparisons and 9600 dynamic ticks checked against Dijkstra\n";
 }

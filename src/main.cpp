@@ -29,6 +29,20 @@ void draw(Rows rows, Cell start, Cell goal, const Path& path) {
     std::cout<<"Route cost: "<<path.cost<<"\n\n";
 }
 
+// Preview the same follower the demo advances, including equal-cost turn choices.
+Path preview(Navigator npc, const Grid& map, Cell goal) {
+    Path result{{npc.position()},0};
+    while (npc.position()!=goal) {
+        Cell from=npc.position();
+        auto step=npc.advance(goal);
+        if (step.state==State::unreachable) throw std::runtime_error("demo goal unreachable");
+        Cell to=step.position;
+        result.cells.push_back(to);
+        result.cost+=(from.x!=to.x && from.y!=to.y ? 14 : 10)*map.weight(to);
+    }
+    return result;
+}
+
 int demo() {
     auto level=parse({"###############","#......#......#","#......#......#",
                       "#S...........G#","#......#......#","#......#......#",
@@ -36,12 +50,12 @@ int demo() {
     Grid map(level.tiles);
     Navigator npc(map,level.start);
     std::cout<<"Gate open (@ actor, * route, G goal)\n";
-    draw(level.tiles,level.start,level.goal,find_path(map,level.start,level.goal).value());
+    draw(level.tiles,level.start,level.goal,preview(npc,map,level.goal));
     for (int tick=0; tick<3; ++tick) npc.advance(level.goal);
     map.set({7,3},'#');
     level.tiles[3][7]='#';
     std::cout<<"Gate shuts after three steps. Route from the current position:\n";
-    draw(level.tiles,npc.position(),level.goal,find_path(map,npc.position(),level.goal).value());
+    draw(level.tiles,npc.position(),level.goal,preview(npc,map,level.goal));
     int steps=0, replans=0;
     Step s{};
     do {
